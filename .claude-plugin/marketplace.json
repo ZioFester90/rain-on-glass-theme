@@ -1,0 +1,12 @@
+{
+  "name": "rain-on-glass-theme",
+  "owner": { "name": "ZioFester90", "url": "https://github.com/ZioFester90" },
+  "description": "Rain on Glass: a lo-fi rainy-night theme for the Claude desktop app.",
+  "plugins": [
+    {
+      "name": "rain-on-glass-theme",
+      "source": "./",
+      "description": "A lo-fi rainy-night theme for the Claude desktop app: a city out of focus behind a misted window, with raindrops that slide down and clear the glass."
+    }
+  ]
+}
