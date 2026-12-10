@@ -154,3 +154,13 @@ test("the scenes stay within the Svg's limits", async ($, on) => {
     for (const word of ['@media', '<filter', 'shape-rendering']) expect(source.includes(word)).toBe(false)
   }
 })
+
+test('the still drops are not kept off the lines of a grid', async ($, on) => {
+  // A drop one to a cell, kept inside it, never sits near a cell's edge: the grid shows.
+  // the drops are drawn in the glass's repeating tiles, after the city's lights
+  const glass = STILL.slice(STILL.indexOf('<pattern'))
+  const centers = [...glass.matchAll(/<(?:circle|ellipse) cx="([\d.]+)" cy="([\d.]+)"/g)].map(m => [Number(m[1]), Number(m[2])])
+  expect(centers.length).toBeGreaterThan(300)
+  const nearLine = centers.filter(([x]) => Math.min(x % 10, 10 - (x % 10)) < 1).length
+  expect(nearLine / centers.length).toBeGreaterThan(0.1)
+})

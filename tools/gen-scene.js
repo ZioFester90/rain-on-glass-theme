@@ -123,10 +123,14 @@ const BASE = '<rect width="100%" height="100%" fill="#000"/>'
 // faint blue grey, at 0.4): one flat veil of that grey.
 const MIST = '<rect width="100%" height="100%" fill="rgb(28,31,43)" opacity=".072"/>'
 
-// Still drops, in a tile of 360 CSS px that repeats: the spike's two kinds, cells of 22 px
-// with radii 2.0 to 4.6 and cells of 10 px with radii 0.9 to 2.2, each shown in 55% of
-// cells. A drop is a small lens: a faint light near its top left, darker toward its rim.
-const TILE = 360
+// Still drops, placed as the shader places them. Each kind is a tile that repeats: the big
+// drops' 418 CSS px (19 cells of 22) and the small ones' 370 (37 cells of 10), so the two
+// line up again only far apart. A drop may sit anywhere in its cell, more often where the
+// glass is wetter (patches of about a third of a tile), smaller more often than bigger, and
+// drawn out a little across or up and down; one that would touch a drop already placed is
+// left out. One near a tile's edge is drawn again past the opposite edge, so the tiles meet
+// without a seam. A drop is a small lens: a faint light near its top left, darker toward
+// its rim.
 const dropGradient =
   '<radialGradient id="d" fx=".35" fy=".29">' +
   '<stop offset="0" stop-color="rgb(240,244,255)" stop-opacity=".8"/>' +
@@ -134,27 +138,64 @@ const dropGradient =
   '<stop offset=".6" stop-color="#000" stop-opacity=".45"/>' +
   '<stop offset=".88" stop-color="#000" stop-opacity=".55"/>' +
   '<stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>'
-const drops = []
-const layer = (cell, r0, r1) => {
-  const count = Math.round(TILE / cell)
-  const size = TILE / count
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+const dropTile = (id, cell, count, r0, r1, skew) => {
+  const tile = cell * count
+  // how wet the glass is: smooth noise on a 3 x 3 lattice that wraps round the tile
+  const P = 3
+  const lattice = Array.from({ length: P * P }, () => rnd())
+  const at = (i, j) => lattice[(j % P) * P + (i % P)]
+  const wetness = (x, y) => {
+    const u = (x / tile) * P
+    const v = (y / tile) * P
+    const i = Math.floor(u)
+    const j = Math.floor(v)
+    const fx = smooth(0, 1, u - i)
+    const fy = smooth(0, 1, v - j)
+    const below = at(i, j) + (at(i + 1, j) - at(i, j)) * fx
+    const over = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx
+    return below + (over - below) * fy
+  }
+  const placed = []
+  const shapes = []
   for (let cy = 0; cy < count; cy++) {
     for (let cx = 0; cx < count; cx++) {
-      if (rnd() < 0.45) continue
-      const r = R(r0, r1)
-      const x = cx * size + R(r1 + 0.5, size - r1 - 0.5)
-      const y = cy * size + R(r1 + 0.5, size - r1 - 0.5)
-      drops.push(`<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(r)}"/>`)
+      const [h, hx, hy, hr, he] = [rnd(), rnd(), rnd(), rnd(), rnd()]
+      const x = (cx + hx) * cell
+      const y = (cy + hy) * cell
+      if (h < 0.77 - 0.4 * smooth(0.25, 0.75, wetness(x, y))) continue
+      const r = r0 + (r1 - r0) * hr ** skew
+      const apart = d => {
+        const dx = Math.abs(d.x - x)
+        const dy = Math.abs(d.y - y)
+        return Math.hypot(Math.min(dx, tile - dx), Math.min(dy, tile - dy)) > (d.r + r) * 1.12 + 0.6
+      }
+      if (!placed.every(apart)) continue
+      placed.push({ x, y, r })
+      const e = 0.9 + 0.22 * he
+      const [rx, ry] = [r / e, r * e]
+      for (const ox of [-tile, 0, tile]) {
+        for (const oy of [-tile, 0, tile]) {
+          const [X, Y] = [x + ox, y + oy]
+          if (X + rx + 1 > 0 && X - rx - 1 < tile && Y + ry + 1 > 0 && Y - ry - 1 < tile) {
+            shapes.push(`<ellipse cx="${n1(X)}" cy="${n1(Y)}" rx="${n1(rx)}" ry="${n1(ry)}"/>`)
+          }
+        }
+      }
     }
   }
+  return (
+    `<pattern id="${id}" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse">` +
+    `<g fill="url(#d)">${shapes.join('')}</g></pattern>`
+  )
 }
-layer(22, 2.0, 4.6)
-layer(10, 0.9, 2.2)
 const glass =
   MIST +
-  `<defs>${dropGradient}<pattern id="drops" width="${TILE}" height="${TILE}" patternUnits="userSpaceOnUse">` +
-  `<g fill="url(#d)">${drops.join('')}</g></pattern></defs>` +
-  '<rect width="100%" height="100%" fill="url(#drops)"/>'
+  `<defs>${dropGradient}${dropTile('big', 22, 19, 1.8, 5.0, 1.3)}${dropTile('small', 10, 37, 0.8, 2.4, 1.5)}</defs>` +
+  '<rect width="100%" height="100%" fill="url(#big)"/><rect width="100%" height="100%" fill="url(#small)"/>'
 
 const CITY = ROOT + STYLE + BASE + city + '</svg>'
 const STILL = ROOT + STYLE + BASE + city + glass + '</svg>'
