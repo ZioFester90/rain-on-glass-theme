@@ -42,7 +42,7 @@ test('a new session sets the live rain by default', async ($, on) => {
   starting(on)
   await $.session.start(START)
   const set = seen.last()
-  expect(set?.backdrop).toEqual({ scene: 'rain-shader-1', glass: GLASS })
+  expect(set?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
   expect(set?.style).toBeDefined()
   expect(set !== undefined && 'sound' in set).toBe(false)
 })
@@ -60,14 +60,14 @@ test('/rain svg is kept, and a new session takes it', async ($, on) => {
   expect(text).toContain('(svg)')
   expect(kept.get('mode')).toBe('svg')
   await $.session.start(START)
-  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-svg-1', glass: GLASS })
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-svg-2', glass: GLASS })
   await $.command.run(RUN('shader'))
-  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-1', glass: GLASS })
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
   expect(kept.get('mode')).toBe('shader')
 })
 
 test('the desktop draws the shader over the city', async ($, on) => {
-  const ui = await $.ui.mount(backdrop('rain-shader-1', 'desktop'))
+  const ui = await $.ui.mount(backdrop('rain-shader-2', 'desktop'))
   const shader = await ui.find({ type: 'Shader' })
   const svg = await ui.find({ type: 'Svg' })
   // the engine hands the app the shader's path from the plugin's root
@@ -79,8 +79,8 @@ test('the desktop draws the shader over the city', async ($, on) => {
 
 test('svg mode and mobile draw the still scene', async ($, on) => {
   for (const [scene, surface] of [
-    ['rain-svg-1', 'desktop'],
-    ['rain-shader-1', 'mobile'],
+    ['rain-svg-2', 'desktop'],
+    ['rain-shader-2', 'mobile'],
   ] as const) {
     const ui = await $.ui.mount(backdrop(scene, surface))
     expect(await ui.find({ type: 'Shader' })).toBeUndefined()
@@ -94,7 +94,7 @@ test('svg mode and mobile draw the still scene', async ($, on) => {
 test("another theme's backdrop and the terminal are left alone", async ($, on) => {
   for (const [scene, surface] of [
     ['cosmos-shader-stars-3', 'desktop'],
-    ['rain-shader-1', 'terminal'],
+    ['rain-shader-2', 'terminal'],
   ] as const) {
     const ui = await $.ui.mount(backdrop(scene, surface))
     expect(await ui.find({ type: 'Shader' })).toBeUndefined()
@@ -108,7 +108,7 @@ test('a build that refuses style still gets the look', async ($, on) => {
   const seen = engine(on, true)
   const { text } = await $.command.run(RUN('status'))
   expect(text).toContain('style refused')
-  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-1', glass: GLASS })
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
   expect(seen.last()?.style).toBeUndefined()
 })
 
@@ -117,7 +117,7 @@ test('an unknown word changes nothing', async ($, on) => {
   const seen = engine(on)
   const { text } = await $.command.run(RUN('banana'))
   expect(text).toBe('rain: look set (svg), isDrawn true')
-  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-svg-1', glass: GLASS })
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-svg-2', glass: GLASS })
 })
 
 test('a stored mode that makes no sense reads as the live rain', async ($, on) => {
@@ -125,7 +125,7 @@ test('a stored mode that makes no sense reads as the live rain', async ($, on) =
   const seen = engine(on)
   starting(on)
   await $.session.start(START)
-  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-1', glass: GLASS })
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
 })
 
 test('/rain off clears the theme', async ($, on) => {
