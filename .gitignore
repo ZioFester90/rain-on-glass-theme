@@ -1,0 +1,4 @@
+# Written by Claude Code when it loads the mod: editor types, not part of the theme.
+.claude-plugin/types/
+tsconfig.json
+node_modules/
