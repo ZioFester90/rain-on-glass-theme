@@ -40,15 +40,17 @@ file as it is.
 | `/rain status` | Sets the theme again and reports whether the app draws it |
 | `/rain svg` | A still picture: the city behind misted glass with drops, no moving rain |
 | `/rain shader` | The live rain again (the default) |
-| `/rain off` | Clears the theme |
+| `/rain off` | Clears the theme, in new sessions too |
+| `/rain on` | The theme again after `/rain off` |
 
-The choice between `svg` and `shader` is remembered across sessions.
+The choice between `svg` and `shader`, and `off`, is remembered across sessions.
 
 ## When the rain doesn't show
 
 - Only the desktop app's Code tab draws a backdrop: not the terminal or VS Code. The
   mobile app never plays the moving rain; where it draws a backdrop, it gets the still
   picture.
+- `/rain off` holds in new sessions too: `/rain on` brings the theme back.
 - Only one theme is active at a time: another theme plugin can take its place.
   `/rain status` sets this one again.
 - Windows: *Settings > Personalization > Colors > Transparency effects* must be on.

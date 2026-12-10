@@ -33,8 +33,9 @@ function engine(on: On, refuseStyle = false) {
   return { sets, last: () => sets[sets.length - 1], clears: () => clears }
 }
 
-const backdrop = (scene: string, surface: 'desktop' | 'mobile' | 'terminal') =>
-  ({ plugin: PLUGIN, surface, component: 'Backdrop', props: { scene, plugin: PLUGIN, glass: GLASS } }) as const
+// `owner` is the plugin that set the backdrop.
+const backdrop = (scene: string, surface: 'desktop' | 'mobile' | 'terminal' | 'vscode', owner = PLUGIN) =>
+  ({ plugin: PLUGIN, surface, component: 'Backdrop', props: { scene, plugin: owner, glass: GLASS } }) as const
 
 test('a new session sets the live rain by default', async ($, on) => {
   mock.store(on)
@@ -91,12 +92,15 @@ test('svg mode and mobile draw the still scene', async ($, on) => {
   }
 })
 
-test("another theme's backdrop and the terminal are left alone", async ($, on) => {
-  for (const [scene, surface] of [
-    ['cosmos-shader-stars-3', 'desktop'],
-    ['rain-shader-2', 'terminal'],
+test("another theme's backdrop, the terminal and VS Code are left alone", async ($, on) => {
+  for (const [scene, surface, owner] of [
+    ['cosmos-shader-stars-3', 'desktop', 'cosmos-nebula-theme'],
+    // another plugin's backdrop that happens to share the name
+    ['rain-shader-2', 'desktop', 'another-theme'],
+    ['rain-shader-2', 'terminal', PLUGIN],
+    ['rain-shader-2', 'vscode', PLUGIN],
   ] as const) {
-    const ui = await $.ui.mount(backdrop(scene, surface))
+    const ui = await $.ui.mount(backdrop(scene, surface, owner))
     expect(await ui.find({ type: 'Shader' })).toBeUndefined()
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
     await ui.unmount()
@@ -128,12 +132,20 @@ test('a stored mode that makes no sense reads as the live rain', async ($, on) =
   expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
 })
 
-test('/rain off clears the theme', async ($, on) => {
+test('/rain off clears the theme, and new sessions keep it off until /rain on', async ($, on) => {
   mock.store(on)
   const seen = engine(on)
+  starting(on)
   const { text } = await $.command.run(RUN('off'))
-  expect(text).toBe('Rain on Glass look cleared. /rain status sets it again.')
+  expect(text).toBe('Rain on Glass is off, in new sessions too. /rain on brings it back.')
   expect(seen.clears()).toBe(1)
+  await $.session.start(START)
+  expect(seen.sets.length).toBe(0)
+  const back = await $.command.run(RUN('on'))
+  expect(back.text).toBe('rain: look set (shader), isDrawn true')
+  await $.session.start(START)
+  expect(seen.sets.length).toBe(2)
+  expect(seen.last()?.backdrop).toEqual({ scene: 'rain-shader-2', glass: GLASS })
 })
 
 test("the scenes stay within the Svg's limits", async ($, on) => {

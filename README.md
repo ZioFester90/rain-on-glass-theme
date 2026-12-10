@@ -64,9 +64,10 @@ help skill on updating and troubleshooting the theme.
 | `/rain status` | Sets the theme again and reports whether the app draws it |
 | `/rain svg` | A still picture: the city behind misted glass with drops, no moving rain |
 | `/rain shader` | The live rain again (the default) |
-| `/rain off` | Clears the theme, back to the app's own look |
+| `/rain off` | Clears the theme, back to the app's own look, in new sessions too |
+| `/rain on` | The theme again after `/rain off` |
 
-Your choice between `svg` and `shader` is remembered across sessions.
+Your choice between `svg` and `shader`, and `off`, is remembered across sessions.
 
 ## Requirements
 
