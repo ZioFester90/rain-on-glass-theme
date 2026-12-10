@@ -30,7 +30,7 @@ export type Mode = 'shader' | 'svg'
 
 // The backdrop redraws only when the scene's name changes, so the name carries the mode.
 // LOOK goes up whenever a drawing changes, so an update shows after /reload-plugins.
-export const LOOK = 2
+export const LOOK = 3
 export const sceneName = (mode: Mode) => `rain-${mode}-${LOOK}`
 
 // A small blur, a black tint: a wide blur is drawn from a scaled-down copy of the backdrop
