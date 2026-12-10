@@ -1,4 +1,4 @@
-﻿// Rain on the glass, played on the GPU over the city drawn below.
+// Rain on the glass, played on the GPU over the city drawn below.
 // The city (the Svg) is copied once into a texture with mip levels, so it can be read
 // as blurred as the glass needs. A thin layer of mist lives in its own buffer: it builds up
 // again slowly, and the drops that slide down and a finger dragged over the bare backdrop
@@ -81,7 +81,7 @@ const blur = (from: Buffer, uv: vec2, across: vec2, gap: number, sigma: number, 
 const ALONG = vec2(1, 0)
 const DOWN = vec2(0, 1)
 const LIGHT_TAPS = 21
-// blurring the light blur further: its width and the light one add up to HEAVY (7.2Â² + 3.5Â² â‰ˆ 8Â²)
+// blurring the light blur further: its width and the light one add up to HEAVY (7.2² + 3.5² ≈ 8²)
 const HEAVY_SIGMA = 7.2
 const lightAcross = buffer({ scale: 1, filter: 'linear', once: true }, p =>
   blur(city, p.uv, ALONG, 1, LIGHT, LIGHT_TAPS),
@@ -89,6 +89,22 @@ const lightAcross = buffer({ scale: 1, filter: 'linear', once: true }, p =>
 const light = buffer({ scale: 0.5, filter: 'linear', once: true }, p => blur(lightAcross, p.uv, DOWN, 1, LIGHT, LIGHT_TAPS))
 const heavyAcross = buffer({ scale: 0.5, filter: 'linear', once: true }, p => blur(light, p.uv, ALONG, 2, HEAVY_SIGMA, 25))
 const heavy = buffer({ scale: 0.25, filter: 'linear', once: true }, p => blur(heavyAcross, p.uv, DOWN, 2, HEAVY_SIGMA, 25))
+
+// ---- the clock ----------------------------------------------------------------------------
+
+// The drops' own clock, in seconds. The app pauses the shader when Claude isn't the active
+// window, and `time` may run on through the pause; this clock moves a tenth of a second at
+// most a frame, so on the way back the drops go on from where they were instead of all
+// jumping at once. It comes round every six hours (one jump then), so it keeps its
+// precision however long the app stays open.
+const LAP = 21600
+const clock: Buffer = buffer({ size: [1, 1], float: 32, filter: 'nearest' }, p => {
+  if (first) {
+    return vec4(0, 0, 0, 1)
+  }
+  return vec4(mod(clock.at(vec2(p.cell)).x + min(dt, 0.1), LAP), 0, 0, 1)
+})
+const now = () => clock.at(vec2(0, 0)).x
 
 // ---- the drops that slide down ------------------------------------------------------------
 
@@ -114,7 +130,7 @@ const sliders: Buffer = buffer({ size: [128, 4], float: 32, filter: 'nearest' },
   }
   const h3 = hash(vec2(i, 4.4 + s))
   const period = mix(24, 50, h1)
-  const ph = time / period + h2
+  const ph = now() / period + h2
   const cycle = floor(ph)
   const on = step(0.7, hash(vec2(i + cycle * 7.3, s * 3.3 + 0.5)))
   const steps = floor(mix(4, 9, h3))
@@ -136,13 +152,14 @@ const segDist = (p: vec2, a: vec2, b: vec2) => {
   return length(vec2(pa - ba * h))
 }
 
-// The mist as the sliding drops have left it, worked out from time alone: each drop wiped
+// The mist as the sliding drops have left it, worked out from the clock alone: each drop wiped
 // its way down, and its way has been misting up again since. So at the start, and at a new
 // size, the glass looks as it would have, not misted all over. This cycle's drop and the
 // last one's, in the columns around P. When a drop passed P's height is taken as if each
 // spurt moved at an even pace: a second off at most, a few hundredths of mist.
 const rebuilt = (P: vec2) => {
   let f = 1
+  const t0 = now()
   const prog = clamp((size.y + 24 - P.y) / (size.y + 48), 0, 1)
   for (let layer = 0; layer < 2; layer++) {
     const colw = columnWidth(layer)
@@ -158,10 +175,10 @@ const rebuilt = (P: vec2) => {
       // where in its cycle the drop was at P's height, and where across its column
       const u = (floor(sx) + 0.62 + 0.38 * fract(sx)) / steps
       const x = (i + 0.5 + 0.5 * (h2 - 0.5)) * colw + 2.5 * sin(prog * 19 + h1 * 6.28) + 1.2 * sin(prog * 47 + h2 * 6.28)
-      const now = floor(time / period + h2)
+      const lap = floor(t0 / period + h2)
       for (let c = 0; c < 2; c++) {
-        const cycle = now - c
-        const age = time - (cycle - h2 + u) * period
+        const cycle = lap - c
+        const age = t0 - (cycle - h2 + u) * period
         if (age >= 0 && hash(vec2(i + cycle * 7.3, s * 3.3 + 0.5)) >= 0.7) {
           const r = mix(3.4, 6.2, hash(vec2(i + cycle, 2.2 + s)))
           f = min(f, min(1, smoothstep(r * 0.9, r * 1.9, abs(P.x - x)) + age / 15))
@@ -220,7 +237,7 @@ const wetness = (p: vec2) => {
 const stillCell = (p: Pixel, across: vec2, r0: number, r1: number, s: number, skew: number, fit: number) => {
   const id = vec2(p.cell)
   const life = mix(5, 18, hash(vec2(id + s * 3.1)))
-  const ph = time / life + hash(vec2(id * 1.3 + s * 17))
+  const ph = now() / life + hash(vec2(id * 1.3 + s * 17))
   const epoch = floor(ph)
   const h = hash(vec2(id + epoch * 1.37 + s))
   const wet = smoothstep(0.25, 0.75, wetness(vec2(p.point / 150 + s * 7.7)))
@@ -302,7 +319,7 @@ const glass = picture(p => {
   // The rain outside, far behind the glass: faint soft streaks, lit by the city behind them
   // (as blurred as the glass shows it).
   // Its clock comes round every hour, so the streaks keep their precision in a long session.
-  const t = mod(time, 3600)
+  const t = mod(now(), 3600)
   const lit = vec3(col * 2.2 + vec3(0.05, 0.055, 0.07))
   let rain = 0
   for (let layer = 0; layer < 2; layer++) {
@@ -403,5 +420,5 @@ const glass = picture(p => {
 
 export default shader({
   fps: 30,
-  passes: [city, lightAcross, light, heavyAcross, heavy, sliders, mist, bigDrops, smallDrops, tinyDrops, glass],
+  passes: [city, lightAcross, light, heavyAcross, heavy, clock, sliders, mist, bigDrops, smallDrops, tinyDrops, glass],
 })
