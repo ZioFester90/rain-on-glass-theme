@@ -46,10 +46,11 @@ From then on, Claude Code checks for a new version within about ten minutes of y
 message in a session and tells you when it installs one. Run `/reload-plugins`, or open a
 new session, to see it.
 
-To update by hand instead, pick **Update marketplace** in the same menu, or run this in a
-terminal:
+To update by hand instead, pick **Update marketplace** in the same menu, or run these in
+a terminal:
 
 ```
+claude plugin marketplace update rain-on-glass-theme
 claude plugin update rain-on-glass-theme@rain-on-glass-theme
 ```
 
@@ -87,10 +88,11 @@ Your choice between `svg` and `shader` is remembered across sessions.
 
 ### On a very big window
 
-Drops and lights keep the same size in every window: a wider window shows more glass, not
-bigger drops. The desktop app, though, caps how many pixels the moving backdrop may use.
-On a very big window, such as a maximized 3440 x 1440 screen, it draws the rain at a
-lower resolution and scales it up, so it looks a little soft. Smaller windows stay sharp.
+The drops keep the same size in every window: a wider window shows more glass, not bigger
+drops. The city behind fills the window, so its lights grow with it. The desktop app caps
+how many pixels the moving backdrop may use. On a very big window, such as a maximized
+ultrawide or 4K screen, it draws the rain at a lower resolution and scales it up, so it
+looks a little soft. Smaller windows stay sharp.
 
 ### When Claude isn't in front
 

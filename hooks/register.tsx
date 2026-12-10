@@ -1,4 +1,4 @@
-﻿import type { EngineInterface, Register, ThemeResult } from 'claude-code'
+import type { EngineInterface, Register, ThemeResult } from 'claude-code'
 
 import { lookFor, problems, STYLE, type Mode } from './look'
 import { CITY, STILL } from './scene'

@@ -1,4 +1,4 @@
-﻿// Generates hooks/scene.ts for the rain-on-glass theme: the still drawings under the shader,
+// Generates hooks/scene.ts for the rain-on-glass theme: the still drawings under the shader,
 // and the whole scene where no shader plays. Seeded, so it is reproducible.
 // Run from the plugin folder: node tools/gen-scene.js hooks/scene.ts [previewDir]
 // With previewDir, it also writes city.svg and still.svg there, to look at in a browser.
@@ -119,7 +119,7 @@ const BASE = '<rect width="100%" height="100%" fill="#000"/>'
 
 // ---- the glass, for STILL ---------------------------------------------------------------
 
-// Misted glass dims the city a little and greys it (the spike's mix toward bgÂ·0.82 plus a
+// Misted glass dims the city a little and greys it (the spike's mix toward bg·0.82 plus a
 // faint blue grey, at 0.4): one flat veil of that grey.
 const MIST = '<rect width="100%" height="100%" fill="rgb(28,31,43)" opacity=".072"/>'
 
