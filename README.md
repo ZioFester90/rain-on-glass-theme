@@ -31,6 +31,9 @@ claude plugin install rain-on-glass-theme --marketplace ZioFester90/rain-on-glas
 Open a new session (or send a message in an open one) to see it. Only one theme can be
 active at a time, so turn off any other theme plugin first.
 
+Then turn on auto-update, as [Updating](#updating) shows: without it, new versions of
+the theme never reach you.
+
 ## Updating
 
 New versions don't reach you on their own: Claude Code leaves auto-update off for
