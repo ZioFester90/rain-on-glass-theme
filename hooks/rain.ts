@@ -11,6 +11,7 @@
 // Every place is in points, with y pointing up.
 import type { Buffer, Pixel } from 'claude-code/shader'
 import {
+  abs,
   buffer,
   clamp,
   dot,
@@ -134,11 +135,47 @@ const segDist = (p: vec2, a: vec2, b: vec2) => {
   return length(vec2(pa - ba * h))
 }
 
+// The mist as the sliding drops have left it, worked out from time alone: each drop wiped
+// its way down, and its way has been misting up again since. So at the start, and at a new
+// size, the glass looks as it would have, not misted all over. This cycle's drop and the
+// last one's, in the columns around P. When a drop passed P's height is taken as if each
+// spurt moved at an even pace: a second off at most, a few hundredths of mist.
+const rebuilt = (P: vec2) => {
+  let f = 1
+  const prog = clamp((size.y + 24 - P.y) / (size.y + 48), 0, 1)
+  for (let layer = 0; layer < 2; layer++) {
+    const colw = columnWidth(layer)
+    const s = layer * 11
+    const i0 = floor(P.x / colw)
+    for (let k = 0; k < 3; k++) {
+      const i = i0 + k - 1
+      const h1 = hash(vec2(i, 1.7 + s))
+      const h2 = hash(vec2(i, 9.1 + s))
+      const period = mix(24, 50, h1)
+      const steps = floor(mix(4, 9, hash(vec2(i, 4.4 + s))))
+      const sx = prog * steps
+      // where in its cycle the drop was at P's height, and where across its column
+      const u = (floor(sx) + 0.62 + 0.38 * fract(sx)) / steps
+      const x = (i + 0.5 + 0.5 * (h2 - 0.5)) * colw + 2.5 * sin(prog * 19 + h1 * 6.28) + 1.2 * sin(prog * 47 + h2 * 6.28)
+      const now = floor(time / period + h2)
+      for (let c = 0; c < 2; c++) {
+        const cycle = now - c
+        const age = time - (cycle - h2 + u) * period
+        if (age >= 0 && hash(vec2(i + cycle * 7.3, s * 3.3 + 0.5)) >= 0.7) {
+          const r = mix(3.4, 6.2, hash(vec2(i + cycle, 2.2 + s)))
+          f = min(f, min(1, smoothstep(r * 0.9, r * 1.9, abs(P.x - x)) + age / 15))
+        }
+      }
+    }
+  }
+  return f
+}
+
 // 1 misted, 0 clear. It builds up again over fifteen seconds (a long pause of the app
 // counts as a tenth of a second), and the sliding drops and a finger wipe it.
 const mist: Buffer = buffer({ scale: 0.5, float: 16, filter: 'linear' }, p => {
   if (first || fresh) {
-    return vec4(1, 0, 0, 1)
+    return vec4(rebuilt(p.point), 0, 0, 1)
   }
   const P = p.point
   let f = min(1, mist.sample(p.uv).r + min(dt, 0.1) / 15)
