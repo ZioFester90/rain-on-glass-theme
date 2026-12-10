@@ -29,6 +29,7 @@ import {
   picture,
   pointers,
   pow,
+  px,
   scene,
   shader,
   sin,
@@ -106,6 +107,34 @@ const clock: Buffer = buffer({ size: [1, 1], float: 32, filter: 'nearest' }, p =
 })
 const now = () => clock.at(vec2(0, 0)).x
 
+// ---- where each press began ---------------------------------------------------------------
+
+// A press wipes the glass only if it began on the bare backdrop: a drag that starts on the
+// app (selecting text, say) and runs out over the backdrop leaves the mist alone. The app
+// hands the pointers over in no fixed order, so each has a texel here, with where it is
+// (x, y) and 1 if its press began over the app (z), and is found again the next frame by
+// where it was.
+const presses: Buffer = buffer({ size: [4, 1], float: 32, filter: 'nearest' }, p => {
+  let out = vec4(0, 0, 0, 0)
+  let k = 0
+  for (const ptr of pointers) {
+    if (abs(k - p.cell.x) < 0.5) {
+      let began = ptr.over
+      if (ptr.age > 0) {
+        for (let j = 0; j < 4; j++) {
+          const was = presses.at(vec2(j, 0))
+          if (was.w > 0.5 && length(vec2(vec2(was.x, was.y) - ptr.was)) < 0.5) {
+            began = was.z
+          }
+        }
+      }
+      out = vec4(ptr.at.x, ptr.at.y, began, 1)
+    }
+    k += 1
+  }
+  return out
+})
+
 // ---- the drops that slide down ------------------------------------------------------------
 
 // One a column, in two layers of columns. Each goes down in spurts, resting between them,
@@ -113,6 +142,13 @@ const now = () => clock.at(vec2(0, 0)).x
 const COLUMNS_A = 48
 const COLUMNS_B = 77
 const columnWidth = (layer: number) => mix(COLUMNS_A, COLUMNS_B, layer)
+
+// A drop's way down runs from just above the window to well below it: once out of sight it
+// keeps going, so the droplets it left near the bottom shrink away (they go 150 points above
+// it) before it starts again at the top. `prog` is how far along, 0 to 1.
+const BELOW = 174
+const wayY = (prog: number) => mix(size.y + 24, -BELOW, prog)
+const progAt = (y: number) => clamp((size.y + 24 - y) / (size.y + 24 + BELOW), 0, 1)
 
 // A row of texels a layer for where its drops are (x, y, radius, 1 if there), and a row for
 // what places a drop's way across its column (its middle, and the phases of its wobble).
@@ -129,16 +165,16 @@ const sliders: Buffer = buffer({ size: [128, 4], float: 32, filter: 'nearest' },
     return vec4(mid, h1 * 6.28, h2 * 6.28, 0)
   }
   const h3 = hash(vec2(i, 4.4 + s))
-  const period = mix(24, 50, h1)
+  const period = mix(28, 57, h1)
   const ph = now() / period + h2
   const cycle = floor(ph)
   const on = step(0.7, hash(vec2(i + cycle * 7.3, s * 3.3 + 0.5)))
-  const steps = floor(mix(4, 9, h3))
+  const steps = floor(mix(4, 10, h3))
   const sx = fract(ph) * steps
   const prog = (floor(sx) + smoothstep(0.62, 1, fract(sx))) / steps
   const x = mid + 2.5 * sin(prog * 19 + h1 * 6.28) + 1.2 * sin(prog * 47 + h2 * 6.28)
   const r = mix(3.4, 6.2, hash(vec2(i + cycle, 2.2 + s)))
-  return vec4(x, mix(size.y + 24, -24, prog), r, on)
+  return vec4(x, wayY(prog), r, on)
 })
 const sliderAt = (i: number, layer: number) => sliders.at(vec2(i + 1, layer * 2))
 const wayAt = (i: number, layer: number) => sliders.at(vec2(i + 1, layer * 2 + 1))
@@ -160,7 +196,7 @@ const segDist = (p: vec2, a: vec2, b: vec2) => {
 const rebuilt = (P: vec2) => {
   let f = 1
   const t0 = now()
-  const prog = clamp((size.y + 24 - P.y) / (size.y + 48), 0, 1)
+  const prog = progAt(P.y)
   for (let layer = 0; layer < 2; layer++) {
     const colw = columnWidth(layer)
     const s = layer * 11
@@ -169,8 +205,8 @@ const rebuilt = (P: vec2) => {
       const i = i0 + k - 1
       const h1 = hash(vec2(i, 1.7 + s))
       const h2 = hash(vec2(i, 9.1 + s))
-      const period = mix(24, 50, h1)
-      const steps = floor(mix(4, 9, hash(vec2(i, 4.4 + s))))
+      const period = mix(28, 57, h1)
+      const steps = floor(mix(4, 10, hash(vec2(i, 4.4 + s))))
       const sx = prog * steps
       // where in its cycle the drop was at P's height, and where across its column
       const u = (floor(sx) + 0.62 + 0.38 * fract(sx)) / steps
@@ -207,11 +243,13 @@ const mist: Buffer = buffer({ scale: 0.5, float: 16, filter: 'linear' }, p => {
       }
     }
   }
-  // a finger dragged over the bare backdrop: never a press on the app itself
+  // a finger dragged over the bare backdrop, from a press that began there too
+  let k = 0
   for (const ptr of pointers) {
-    if (ptr.down > 0.5 && ptr.over < 0.5 && ptr.gone <= 0) {
+    if (ptr.down > 0.5 && ptr.over < 0.5 && ptr.gone <= 0 && presses.at(vec2(k, 0)).z < 0.5) {
       f = min(f, smoothstep(13, 24, segDist(P, ptr.was, ptr.at)))
     }
+    k += 1
   }
   return vec4(f, 0, 0, 1)
 })
@@ -273,7 +311,9 @@ const tinyDrops: Buffer = buffer({ scale: 1 / TINY, float: 32, filter: 'nearest'
 // How much of a pixel at q a drop covers (q in the drop's own units, its rim at 1). Its
 // edge is about a point and a fifth wide, so it stays water, not a hard dot, when the app
 // draws the picture larger on a big window.
-const cover = (q: vec2, r: number) => 1 - smoothstep(1 - 1.2 / r, 1, length(q))
+// Its edge is 1.2 points wide, or a pixel where a pixel is wider (a slow GPU draws fewer), so
+// a droplet smaller than a pixel fades instead of showing as a hard speck.
+const cover = (q: vec2, r: number) => 1 - smoothstep(1 - max(1.2, px) / r, 1, length(q))
 
 // A still droplet's own units, drawn out across by `e` and as much shorter up and down.
 const squash = (q: vec2, e: number) => vec2(q.x * e, q.y / e)
@@ -375,7 +415,7 @@ const glass = picture(p => {
           const j = jb + k
           const h = hash(vec2(i * 13.1 + layer * 11, j))
           const cy = (j + 0.5 + (fract(h * 91.3) - 0.5)) * 7
-          const prog = clamp((size.y + 24 - cy) / (size.y + 48), 0, 1)
+          const prog = progAt(cy)
           const cx = way.x + 2.5 * sin(prog * 19 + way.y) + 1.2 * sin(prog * 47 + way.z) + (fract(h * 7.13) - 0.5) * 3
           const r = mix(0.7, 2.3, pow(fract(h * 31.7), 1.8)) * (1 - smoothstep(50, 150, cy - d.y))
           if (h >= 0.5 && cy - d.y >= d.z * 1.6 && r >= 0.3) {
@@ -420,5 +460,5 @@ const glass = picture(p => {
 
 export default shader({
   fps: 30,
-  passes: [city, lightAcross, light, heavyAcross, heavy, clock, sliders, mist, bigDrops, smallDrops, tinyDrops, glass],
+  passes: [city, lightAcross, light, heavyAcross, heavy, clock, presses, sliders, mist, bigDrops, smallDrops, tinyDrops, glass],
 })
