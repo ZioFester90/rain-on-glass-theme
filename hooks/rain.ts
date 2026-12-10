@@ -1,4 +1,4 @@
-// Rain on the glass, played on the GPU over the city drawn below.
+﻿// Rain on the glass, played on the GPU over the city drawn below.
 // The city (the Svg) is copied once into a texture with mip levels, so it can be read
 // as blurred as the glass needs. A thin layer of mist lives in its own buffer: it builds up
 // again slowly, and the drops that slide down and a finger dragged over the bare backdrop
@@ -28,6 +28,7 @@ import {
   mod,
   picture,
   pointers,
+  pow,
   scene,
   shader,
   sin,
@@ -80,7 +81,7 @@ const blur = (from: Buffer, uv: vec2, across: vec2, gap: number, sigma: number, 
 const ALONG = vec2(1, 0)
 const DOWN = vec2(0, 1)
 const LIGHT_TAPS = 21
-// blurring the light blur further: its width and the light one add up to HEAVY (7.2² + 3.5² ≈ 8²)
+// blurring the light blur further: its width and the light one add up to HEAVY (7.2Â² + 3.5Â² â‰ˆ 8Â²)
 const HEAVY_SIGMA = 7.2
 const lightAcross = buffer({ scale: 1, filter: 'linear', once: true }, p =>
   blur(city, p.uv, ALONG, 1, LIGHT, LIGHT_TAPS),
@@ -200,28 +201,54 @@ const mist: Buffer = buffer({ scale: 0.5, float: 16, filter: 'linear' }, p => {
 
 // ---- the still droplets -------------------------------------------------------------------
 
-// One at most a cell, a texel a cell: each lands, stays a while, and goes. It keeps only
-// where the glass is still wet, so a drop sliding by takes it away. x, y and radius.
-const stillCell = (p: Pixel, cell: number, r0: number, r1: number, s: number) => {
+// Smooth noise, changing over about a unit: where the glass is wetter.
+const wetness = (p: vec2) => {
+  const i = floor(p)
+  const u = fract(p)
+  const f = vec2(u * u * (3 - u * 2))
+  const below = mix(hash(i), hash(vec2(i + vec2(1, 0))), f.x)
+  const over = mix(hash(vec2(i + vec2(0, 1))), hash(vec2(i + vec2(1, 1))), f.x)
+  return mix(below, over, f.y)
+}
+
+// One at most a cell, a texel a cell: each lands, stays a while, and goes. It may sit
+// anywhere in its cell (`across` is the cell, in points), there are more of them where the
+// glass is wetter (patches about 150 points across), most of them are small (`skew`), and
+// none is quite round. With `fit` 1 it stays inside its cell, so the picture need look at
+// that cell alone. It keeps only where the glass is still wet, so a drop sliding by takes
+// it away. x, y, radius, and how much it is drawn out across.
+const stillCell = (p: Pixel, across: vec2, r0: number, r1: number, s: number, skew: number, fit: number) => {
   const id = vec2(p.cell)
   const life = mix(5, 18, hash(vec2(id + s * 3.1)))
   const ph = time / life + hash(vec2(id * 1.3 + s * 17))
   const epoch = floor(ph)
   const h = hash(vec2(id + epoch * 1.37 + s))
-  if (h < 0.45) {
-    return vec4(0, 0, 0, 0)
+  const wet = smoothstep(0.25, 0.75, wetness(vec2(p.point / 150 + s * 7.7)))
+  if (h < mix(0.77, 0.37, wet)) {
+    return vec4(0, 0, 0, 1)
   }
-  const reach = cell * 0.5 - r1 - 0.5
-  const c = vec2(p.point + vec2(fract(h * 7.13) - 0.5, fract(h * 31.7) - 0.5) * 2 * reach)
-  let r = mix(r0, r1, fract(h * 53.3)) * smoothstep(0, 0.12, fract(ph) * life)
+  const hx = hash(vec2(id * 2.71 + epoch * 0.73 + s * 5))
+  const hy = hash(vec2(id * 1.93 + epoch * 2.17 + s * 3))
+  const hr = hash(vec2(id * 3.37 + epoch * 1.11 + s * 9))
+  const full = mix(r0, r1, pow(hr, skew))
+  // drawn out by up to 1.12, and its rim softened over a point
+  const c = vec2(p.point + (vec2(hx, hy) - 0.5) * (across - fit * (2.3 * full + 1)))
+  let r = full * smoothstep(0, 0.12, fract(ph) * life)
   r = r * smoothstep(0.35, 0.65, mist.sample(vec2(c / size)).r)
-  return vec4(c, r, 0)
+  return vec4(c, r, mix(0.9, 1.12, fract(hr * 17.3)))
 }
+// The widest droplet of each is no wider than half its cell.
 const BIG = 22
 const SMALL = 10
-const bigDrops: Buffer = buffer({ scale: 1 / BIG, float: 32, filter: 'nearest' }, p => stillCell(p, BIG, 2.0, 4.6, 1))
+const TINY = 7
+const bigDrops: Buffer = buffer({ scale: 1 / BIG, float: 32, filter: 'nearest' }, p =>
+  stillCell(p, vec2(size / bigDrops.size), 1.8, 5.0, 1, 1.3, 0),
+)
 const smallDrops: Buffer = buffer({ scale: 1 / SMALL, float: 32, filter: 'nearest' }, p =>
-  stillCell(p, SMALL, 0.9, 2.2, 2),
+  stillCell(p, vec2(size / smallDrops.size), 0.8, 2.4, 2, 1.5, 0),
+)
+const tinyDrops: Buffer = buffer({ scale: 1 / TINY, float: 32, filter: 'nearest' }, p =>
+  stillCell(p, vec2(size / tinyDrops.size), 0.7, 1.6, 3, 1.5, 1),
 )
 
 // ---- the picture ----------------------------------------------------------------------------
@@ -230,6 +257,34 @@ const smallDrops: Buffer = buffer({ scale: 1 / SMALL, float: 32, filter: 'neares
 // edge is about a point and a fifth wide, so it stays water, not a hard dot, when the app
 // draws the picture larger on a big window.
 const cover = (q: vec2, r: number) => 1 - smoothstep(1 - 1.2 / r, 1, length(q))
+
+// A still droplet's own units, drawn out across by `e` and as much shorter up and down.
+const squash = (q: vec2, e: number) => vec2(q.x * e, q.y / e)
+
+// How deep P is in a still droplet, in its own units squared: under 1 inside it, and 1 or
+// more outside it or when there is no droplet.
+const depth = (P: vec2, d: vec4) => {
+  const q = squash(vec2((P - vec2(d.x, d.y)) / max(d.z, 0.01)), d.w)
+  return mix(1, dot(q, q), step(0.3, d.z))
+}
+
+// Of `pick` and the droplets of the four cells nearest P, the one P is deepest in (taken for
+// the one that covers it most): x, y, radius, squash. A droplet is no wider than half its
+// cell, so only these four can reach P.
+const nearest = (drops: Buffer, uv: vec2, P: vec2, pick: vec4) => {
+  let best = pick
+  let least = depth(P, pick)
+  const base = floor(uv * drops.size - 0.5)
+  for (let k = 0; k < 4; k++) {
+    const d = drops.at(vec2(base + vec2(mod(k, 2), floor(k / 2))))
+    const n = depth(P, d)
+    if (n < least) {
+      least = n
+      best = d
+    }
+  }
+  return best
+}
 
 // A sliding drop and the droplets it leaves never stray out of their own column: the widest
 // drop, at its widest wobble, keeps a margin of more than 2 points from the column's edge.
@@ -272,24 +327,20 @@ const glass = picture(p => {
   let at = vec2(0, 0)
   let from = vec2(0, 0)
 
-  const big = bigDrops.at(vec2(floor(p.uv * bigDrops.size)))
-  if (big.z >= 0.3) {
-    const q = vec2((P - vec2(big.x, big.y)) / big.z)
-    const a = cover(q, big.z)
-    if (a > best) {
-      best = a
-      at = q
-      from = vec2(vec2(big.x, big.y) - q * big.z * 7)
-    }
+  let still = nearest(bigDrops, p.uv, P, vec4(0, 0, 0, 1))
+  still = nearest(smallDrops, p.uv, P, still)
+  const tiny = tinyDrops.at(vec2(floor(p.uv * tinyDrops.size)))
+  if (depth(P, tiny) < depth(P, still)) {
+    still = tiny
   }
-  const small = smallDrops.at(vec2(floor(p.uv * smallDrops.size)))
-  if (small.z >= 0.3) {
-    const q = vec2((P - vec2(small.x, small.y)) / small.z)
-    const a = cover(q, small.z)
+  if (still.z >= 0.3) {
+    const c = vec2(still.x, still.y)
+    const q = squash(vec2((P - c) / still.z), still.w)
+    const a = cover(q, still.z)
     if (a > best) {
       best = a
       at = q
-      from = vec2(vec2(small.x, small.y) - q * small.z * 7)
+      from = vec2(c - q * still.z * 7)
     }
   }
 
@@ -297,18 +348,20 @@ const glass = picture(p => {
     const i = floor(P.x / columnWidth(layer))
     const d = sliderAt(i, layer)
     if (d.w > 0.5) {
-      // the tiny droplets it left behind, up to 150 points above it
+      // the tiny droplets it left behind, up to 150 points above it: one at most in each 7
+      // points of its way, anywhere in them, so the two nearest P
       const above = P.y - d.y
       if (above >= d.z * 1.6 && above <= 150) {
-        const j = floor(P.y / 8)
-        const h = hash(vec2(i * 13.1 + layer * 11, j))
-        if (h >= 0.45) {
-          const cy = (j + 0.5) * 8
+        const way = wayAt(i, layer)
+        const jb = floor(P.y / 7 - 0.5)
+        for (let k = 0; k < 2; k++) {
+          const j = jb + k
+          const h = hash(vec2(i * 13.1 + layer * 11, j))
+          const cy = (j + 0.5 + (fract(h * 91.3) - 0.5)) * 7
           const prog = clamp((size.y + 24 - cy) / (size.y + 48), 0, 1)
-          const way = wayAt(i, layer)
-          const cx = way.x + 2.5 * sin(prog * 19 + way.y) + 1.2 * sin(prog * 47 + way.z) + (fract(h * 7.13) - 0.5) * 2
-          const r = mix(0.9, 2.2, fract(h * 31.7)) * (1 - smoothstep(50, 150, cy - d.y))
-          if (r >= 0.3) {
+          const cx = way.x + 2.5 * sin(prog * 19 + way.y) + 1.2 * sin(prog * 47 + way.z) + (fract(h * 7.13) - 0.5) * 3
+          const r = mix(0.7, 2.3, pow(fract(h * 31.7), 1.8)) * (1 - smoothstep(50, 150, cy - d.y))
+          if (h >= 0.5 && cy - d.y >= d.z * 1.6 && r >= 0.3) {
             const q = vec2((P - vec2(cx, cy)) / r)
             const a = cover(q, r)
             if (a > best) {
@@ -350,5 +403,5 @@ const glass = picture(p => {
 
 export default shader({
   fps: 30,
-  passes: [city, lightAcross, light, heavyAcross, heavy, sliders, mist, bigDrops, smallDrops, glass],
+  passes: [city, lightAcross, light, heavyAcross, heavy, sliders, mist, bigDrops, smallDrops, tinyDrops, glass],
 })
